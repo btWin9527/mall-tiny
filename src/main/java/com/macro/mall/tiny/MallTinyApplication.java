@@ -8,10 +8,10 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 组件扫描范围是 com.macro.mall.tiny 及其子包，新增 Controller / Service / Config 请放在该包下。
  */
 @SpringBootApplication
-public class MallTiny01Application {
+public class MallTinyApplication {
 
   public static void main(String[] args) {
-    SpringApplication.run(MallTiny01Application.class, args);
+    SpringApplication.run(MallTinyApplication.class, args);
   }
 
 }

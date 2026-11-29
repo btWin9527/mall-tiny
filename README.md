@@ -1,4 +1,4 @@
-# mall-tiny-01
+# mall-tiny
 
 一个用于学习「Spring Boot + MyBatis」后端开发的最小商城后台项目。当前已实现品牌管理（PmsBrand）的一组 CRUD + 分页接口，可以作为后续新增接口的模板。
 
@@ -29,11 +29,11 @@
 ## 三、目录结构与文件作用
 
 ```
-mall-tiny-01/
+mall-tiny/
 ├── pom.xml                                   # 依赖、版本属性、编译插件配置
 ├── mvnw / mvnw.cmd / .mvn/                   # Maven Wrapper，无 Maven 时也能构建
 ├── src/main/java/com/macro/mall/tiny/
-│   ├── MallTiny01Application.java            # 启动类，组件扫描根包
+│   ├── MallTinyApplication.java            # 启动类，组件扫描根包
 │   ├── common/api/
 │   │   ├── CommonResult.java                 # 统一接口返回体（success/failed 工厂方法）
 │   │   ├── CommonPage.java                   # 统一分页返回体（配合 PageHelper）
@@ -59,7 +59,7 @@ mall-tiny-01/
 │   └── com/macro/mall/tiny/mbg/mapper/
 │       └── PmsBrandMapper.xml                # 自动生成：SQL 映射文件
 └── src/test/java/com/macro/mall/tiny/
-    └── MallTiny01ApplicationTests.java       # Spring Boot 上下文加载测试
+    └── MallTinyApplicationTests.java       # Spring Boot 上下文加载测试
 ```
 
 > `mbg/model/`、`mbg/mapper/` 下的 Java 文件和 `resources/.../mapper/*.xml` 是 MBG **自动生成**的，不要手工修改；需要调整时改 `generatorConfig.xml` 后重新生成。
@@ -82,7 +82,7 @@ mall-tiny-01/
 </table>
 ```
 
-`targetProject` 写 `src/main/java` / `src/main/resources`（相对模块根目录），不要带 `mall-tiny-01/` 前缀。
+`targetProject` 写 `src/main/java` / `src/main/resources`（相对模块根目录），不要带项目目录名前缀。
 
 ### 第 3 步：让工程先能编译
 

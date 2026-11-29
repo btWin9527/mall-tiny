@@ -9,10 +9,10 @@
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.macro</groupId>
-    <artifactId>mall-tiny-01</artifactId>
+    <artifactId>mall-tiny</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>mall-tiny-01</name>
-    <description>mall-tiny-01</description>
+    <name>mall-tiny</name>
+    <description>mall-tiny</description>
     <url/>
     <licenses>
         <license/>

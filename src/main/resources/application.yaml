@@ -4,7 +4,7 @@ server:
 
 spring:
   application:
-    name: mall-tiny-01
+    name: mall-tiny
   datasource:
     # 数据库名 mall_tiny，需要和 generator.properties 中的连接保持一致
     url: jdbc:mysql://localhost:3306/mall_tiny?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai

@@ -12,6 +12,7 @@
 | 持久层 | MyBatis + PageHelper 4.1.1 | Mapper 由 MBG 生成；PageHelper 做物理分页 |
 | 连接池 | Druid 1.2.28（`druid-spring-boot-4-starter`） | 适配 Spring Boot 4 的 starter |
 | 代码生成 | MyBatis Generator 1.4.2 | 根据数据库表生成实体、Mapper 接口和 XML |
+| API 文档 | springdoc-openapi 3.2.1 | 自动生成 OpenAPI 3.0 文档与 Swagger UI |
 | 工具库 | Lombok、Hutool 5.8.40 | Lombok 简化 get/set，Hutool 通用工具 |
 | 数据库 | MySQL 8 | 数据库名 `mall_tiny` |
 | 构建 | Maven（或项目自带 `mvnw`） | 也可在 IDE 中直接运行 |
@@ -40,7 +41,8 @@ mall-tiny/
 │   │   ├── IErrorCode.java                   # 状态码接口
 │   │   └── ResultCode.java                   # 全局状态码枚举
 │   ├── config/
-│   │   └── MyBatisConfig.java                # @MapperScan 扫描 Mapper 接口
+│   │   ├── MyBatisConfig.java                # @MapperScan 扫描 Mapper 接口
+│   │   └── Swagger2Config.java               # OpenAPI 文档配置（文档信息 + 扫描包）
 │   ├── controller/
 │   │   └── PmsBrandController.java           # 品牌接口层（新增接口的参考模板）
 │   ├── service/
@@ -53,7 +55,7 @@ mall-tiny/
 │       ├── model/                            # 自动生成：PmsBrand、PmsBrandExample
 │       └── mapper/                           # 自动生成：PmsBrandMapper 接口
 ├── src/main/resources/
-│   ├── application.yaml                      # 端口、数据源、MyBatis XML 位置
+│   ├── application.yaml                      # 端口、数据源、MyBatis、springdoc 版本
 │   ├── generator.properties                  # MBG 连接数据库的参数
 │   ├── generatorConfig.xml                   # MBG 规则：表、包名、输出目录、插件
 │   └── com/macro/mall/tiny/mbg/mapper/
@@ -122,6 +124,7 @@ mall-tiny/
 - 方法上加 `@RequestMapping(value="...", method=RequestMethod.GET/POST)` + `@ResponseBody`
 - 统一返回 `CommonResult`；分页返回 `CommonResult<CommonPage<T>>`，用 `CommonPage.restPage(list)` 包装
 - 增删改以「受影响行数 == 1」判断成功，失败用 `CommonResult.failed("操作失败")`
+- 类上加 `@Tag(name="...", description="...")`；方法上加 `@Operation(summary="...", description="...")`；query/path 参数加 `@Parameter(description="...")` —— 这些注解只影响 API 文档，不影响运行逻辑
 
 ### 第 8 步：启动并验证
 
@@ -148,6 +151,7 @@ curl http://localhost:8080/brand/1
 | 启动报找不到 Mapper /XML | 检查 `application.yaml` 的 `mapper-locations` 与生成 XML 的路径 |
 | Spring Boot 4 依赖找不到 | starter 名称已变：`aop` → `aspectj`、`web` → `webmvc`、Druid 用 `druid-spring-boot-4-starter` |
 | IDE 看不到 Lombok 生成的 get/set | 安装 Lombok 插件并开启 annotation processing；Maven 编译不受影响 |
+| Swagger 相关报错 | 见第六节的排查清单（旧注解包名、ANT_PATH_MATCHER 残留等） |
 
 ## 五、当前已实现的接口
 
@@ -168,7 +172,80 @@ curl http://localhost:8080/brand/1
 {"code":200,"data":[...],"message":"操作成功"}
 ```
 
-## 六、开发约定速记
+## 六、Swagger / OpenAPI 接口文档
+
+项目集成了 **springdoc-openapi**，代码即文档：接口和字段的注解会被自动扫描，生成 OpenAPI 文档和 Swagger UI，**无需手写文档**。
+
+### 6.1 访问地址
+
+启动应用后：
+
+| 用途 | 地址 |
+| --- | --- |
+| Swagger UI（可视化文档、在线调试） | `http://localhost:8080/swagger-ui.html` |
+| OpenAPI 3.0 JSON（供 APIPost / Apifox 导入） | `http://localhost:8080/v3/api-docs` |
+
+这两个端点由 springdoc 依赖自动注册，不是项目手写的代码。`server.port` 决定端口；路径可用 `springdoc.api-docs.path` 修改。
+
+### 6.2 相关配置与代码
+
+- **`pom.xml`**：`springdoc-openapi-starter-webmvc-ui:3.2.1`（版本属性 `springdoc.version`）
+- **`application.yaml`**：
+
+```yaml
+springdoc:
+  api-docs:
+    version: OPENAPI_3_0   # 输出 OpenAPI 3.0.x；默认 3.1，APIPost/Apifox 只认 3.0
+```
+
+- **`Swagger2Config.java`**：`OpenAPI` bean 定义标题/描述/联系人/版本；`GroupedOpenApi` bean 限定只扫描 `com.macro.mall.tiny.controller` 包
+- **运行时配置见 `application.yaml`**：`server.port=8080`
+
+### 6.3 文档注解怎么用
+
+所有注解都来自 `io.swagger.v3.oas.annotations.*`（**不要**用旧的 `io.swagger.annotations.*`，那是 springfox 的，Spring Boot 4 不兼容）：
+
+| 注解 | 加在哪 | 作用 |
+| --- | --- | --- |
+| `@Tag(name, description)` | Controller 类 | 接口分组名称与说明 |
+| `@Operation(summary, description)` | Controller 方法 | 接口的摘要与详细说明 |
+| `@Parameter(description)` | 方法参数 | query / path 参数的说明 |
+| `@Schema(description)` | 实体类字段 | 请求体 / 响应体字段的说明 |
+
+`PmsBrandController` 已完整使用了前三种；`CommonResult`、`CommonPage` 和 MBG 生成的 `PmsBrand` 字段使用了 `@Schema`，所以请求参数和响应体的每个字段都有中文描述。
+
+### 6.4 实体字段描述由 MBG 自动生成
+
+`PmsBrand` 是 MBG 自动生成的，直接改会被覆盖。描述写在**数据库的字段 COMMENT** 里，由 `CommentGenerator` 在生成时自动加上 `@Schema`：
+
+```java
+// 数据库字段 first_letter 的 COMMENT 是「首字母」，生成结果：
+/**
+ * 首字母
+ */
+@Schema(description = "首字母")
+private String firstLetter;
+```
+
+因此新增字段时：先在数据库给字段写 COMMENT → 跑 `Generator.main()` → 文档描述自动带上。**没有 COMMENT 的字段不会生成 `@Schema`，文档里就是空的。**
+
+### 6.5 导入到 APIPost / Apifox
+
+拿到 `http://localhost:8080/v3/api-docs` 的 JSON，在 APIPost / Apifox 里用「导入 → Swagger/OpenAPI」即可。导入后请求参数、响应体的字段描述都会带过去。
+
+> 注意：当前版本输出的是 OpenAPI 3.0.x，若改回 3.1 部分工具可能无法识别。
+
+### 6.6 排查清单
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| 启动报 `No enum constant ...ANT_PATH_MATCHER` | `application.yaml` 残留了 springfox 时代的 `spring.mvc.pathmatch.matching-strategy: ANT_PATH_MATCHER`，删除即可 |
+| 编译报 `程序包 io.swagger.annotations 不存在` | 用了旧 springfox 注解；换成 `io.swagger.v3.oas.annotations.*`（`@Api`→`@Tag`、`@ApiOperation`→`@Operation`） |
+| 响应字段描述为空 | 该字段在数据库没有 COMMENT，或实体类没加 `@Schema`（自动生成的实体靠 `CommentGenerator`） |
+| Swagger UI 里"Example Value"看不到描述 | 这是正常现象，切到旁边的 **Schema** 标签页才显示字段描述 |
+| 接口列表是空的 | 检查 `Swagger2Config` 的 `GroupedOpenApi.packagesToScan` 是否覆盖了 Controller 所在包 |
+
+## 七、开发约定速记
 
 1. 包名统一 `com.macro.mall.tiny`，Controller / Service / Config 都放在它下面。
 2. Controller 只调用 Service，不直接调用 Mapper。
@@ -176,3 +253,5 @@ curl http://localhost:8080/brand/1
 4. 所有接口统一返回 `CommonResult`；分页统一 `CommonResult<CommonPage<T>>`。
 5. 自动生成的文件不要手改，改配置重新生成。
 6. 新增一组接口时严格按第四节的第 1～8 步走，避免“少哪个补哪个”。
+7. 新接口必须加 Swagger 注解（`@Tag`、`@Operation`、`@Parameter`）；实体字段的描述来自数据库 COMMENT，由 MBG 自动生成 `@Schema`。
+8. API 文档注解统一用 `io.swagger.v3.oas.annotations.*`（springdoc），不要用旧的 `io.swagger.annotations.*`（springfox）。

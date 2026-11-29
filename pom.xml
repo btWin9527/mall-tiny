@@ -32,6 +32,7 @@
         <druid.version>1.2.28</druid.version>
         <mybatis-generator.version>1.4.2</mybatis-generator.version>
         <hutool.version>5.8.40</hutool.version>
+        <springdoc.version>3.2.1</springdoc.version>
     </properties>
     <dependencies>
         <dependency>
@@ -84,6 +85,12 @@
             <groupId>org.mybatis.generator</groupId>
             <artifactId>mybatis-generator-core</artifactId>
             <version>${mybatis-generator.version}</version>
+        </dependency>
+        <!--springdoc-openapi：生成 OpenAPI 3 文档与 Swagger UI（兼容 Spring Boot 4）-->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
         <!--Mysql 驱动由上面的 com.mysql:mysql-connector-j 提供，无需重复引入旧坐标-->
         <!--Hutool工具类库-->

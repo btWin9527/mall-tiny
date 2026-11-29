@@ -1,5 +1,6 @@
 package com.macro.mall.tiny.common.api;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -9,9 +10,13 @@ import lombok.Setter;
  */
 @Getter
 @Setter
+@Schema(description = "通用响应结果")
 public class CommonResult<T> {
+  @Schema(description = "状态码：200=成功，500=失败，404=参数校验失败，401=未登录，403=未授权")
   private long code;
+  @Schema(description = "提示信息")
   private String message;
+  @Schema(description = "响应数据")
   private T data;
 
   protected CommonResult() {

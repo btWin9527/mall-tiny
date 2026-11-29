@@ -12,6 +12,11 @@ spring:
     password: root123
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+# 输出 OpenAPI 3.0.3，兼容 APIPost / Apifox 等只支持 3.0 的工具
+springdoc:
+  api-docs:
+    version: OPENAPI_3_0
+
 # MyBatis 映射文件位置：MBG 生成的 XML 在 com/macro/mall/tiny/mbg/mapper 下
 mybatis:
   mapper-locations:

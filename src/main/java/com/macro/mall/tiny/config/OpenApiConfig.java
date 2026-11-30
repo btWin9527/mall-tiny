@@ -8,13 +8,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * @description OpenAPI（Swagger）文档配置，基于 springdoc-openapi，兼容 Spring Boot 4。
+ * OpenAPI（Swagger）文档配置，基于 springdoc-openapi，兼容 Spring Boot 4。
  * 启动后：Swagger UI 访问 /swagger-ui.html；OpenAPI JSON 访问 /v3/api-docs。
  */
 @Configuration
-public class Swagger2Config {
+public class OpenApiConfig {
 
-  /** 对应原 springfox 的 apiInfo()：标题、描述、联系人、版本 */
+  /** 定义文档元信息：标题、描述、联系人、版本 */
   @Bean
   public OpenAPI customOpenAPI() {
     return new OpenAPI().info(new Info()
@@ -24,7 +24,7 @@ public class Swagger2Config {
         .version("1.0"));
   }
 
-  /** 对应原 Docket 的 .apis(basePackage("com.macro.mall.tiny.controller")) + .paths(any()) */
+  /** 限定只扫描 controller 包下的接口生成文档 */
   @Bean
   public GroupedOpenApi brandApi() {
     return GroupedOpenApi.builder()

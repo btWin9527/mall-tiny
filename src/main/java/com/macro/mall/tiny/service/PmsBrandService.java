@@ -6,7 +6,8 @@ import java.util.List;
 
 /**
  * 品牌业务接口。新增一组业务时：在 service 包定义接口，在 service.impl 包写实现类并加 @Service。
- * 返回值统一用 CommonResult 包装，分页用 CommonPage 包装。
+ * 本接口返回原始业务数据（实体 / List / 受影响行数）；统一包装在 Controller 层完成：
+ * 普通结果用 CommonResult，分页结果用 CommonResult&lt;CommonPage&lt;T&gt;&gt;。
  */
 public interface PmsBrandService {
   /** 查询全部品牌 */

@@ -1,7 +1,10 @@
 package com.macro.mall.tiny.common.api;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
@@ -10,6 +13,8 @@ import lombok.Setter;
  */
 @Getter
 @Setter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PROTECTED)
 @Schema(description = "通用响应结果")
 public class CommonResult<T> {
   @Schema(description = "状态码：200=成功，500=失败，404=参数校验失败，401=未登录，403=未授权")
@@ -19,86 +24,49 @@ public class CommonResult<T> {
   @Schema(description = "响应数据")
   private T data;
 
-  protected CommonResult() {
+  /** 所有工厂方法的唯一出口：按错误码和数据构造结果 */
+  private static <T> CommonResult<T> of(IErrorCode errorCode, T data) {
+    return new CommonResult<>(errorCode.getCode(), errorCode.getMessage(), data);
   }
 
-  protected CommonResult(long code, String message, T data) {
-    this.code = code;
-    this.message = message;
-    this.data = data;
+  /** 自定义提示信息的出口 */
+  private static <T> CommonResult<T> of(IErrorCode errorCode, String message, T data) {
+    return new CommonResult<>(errorCode.getCode(), message, data);
   }
 
-  /**
-   * 成功返回结果
-   *
-   * @param data 获取的数据
-   */
   public static <T> CommonResult<T> success(T data) {
-    return new CommonResult<T>(ResultCode.SUCCESS.getCode(), ResultCode.SUCCESS.getMessage(), data);
+    return of(ResultCode.SUCCESS, data);
   }
 
-  /**
-   * 成功返回结果
-   *
-   * @param data    获取的数据
-   * @param message 提示信息
-   */
   public static <T> CommonResult<T> success(T data, String message) {
-    return new CommonResult<T>(ResultCode.SUCCESS.getCode(), message, data);
+    return of(ResultCode.SUCCESS, message, data);
   }
 
-  /**
-   * 失败返回结果
-   *
-   * @param errorCode 错误码
-   */
   public static <T> CommonResult<T> failed(IErrorCode errorCode) {
-    return new CommonResult<T>(errorCode.getCode(), errorCode.getMessage(), null);
+    return of(errorCode, null);
   }
 
-  /**
-   * 失败返回结果
-   *
-   * @param message 提示信息
-   */
   public static <T> CommonResult<T> failed(String message) {
-    return new CommonResult<T>(ResultCode.FAILED.getCode(), message, null);
+    return of(ResultCode.FAILED, message, null);
   }
 
-  /**
-   * 失败返回结果
-   */
   public static <T> CommonResult<T> failed() {
     return failed(ResultCode.FAILED);
   }
 
-  /**
-   * 参数验证失败返回结果
-   */
   public static <T> CommonResult<T> validateFailed() {
     return failed(ResultCode.VALIDATE_FAILED);
   }
 
-  /**
-   * 参数验证失败返回结果
-   *
-   * @param message 提示信息
-   */
   public static <T> CommonResult<T> validateFailed(String message) {
-    return new CommonResult<T>(ResultCode.VALIDATE_FAILED.getCode(), message, null);
+    return of(ResultCode.VALIDATE_FAILED, message, null);
   }
 
-  /**
-   * 未登录返回结果
-   */
   public static <T> CommonResult<T> unauthorized(T data) {
-    return new CommonResult<T>(ResultCode.UNAUTHORIZED.getCode(), ResultCode.UNAUTHORIZED.getMessage(), data);
+    return of(ResultCode.UNAUTHORIZED, data);
   }
 
-  /**
-   * 未授权返回结果
-   */
   public static <T> CommonResult<T> forbidden(T data) {
-    return new CommonResult<T>(ResultCode.FORBIDDEN.getCode(), ResultCode.FORBIDDEN.getMessage(), data);
+    return of(ResultCode.FORBIDDEN, data);
   }
 }

@@ -12,6 +12,39 @@ spring:
     password: root123
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+  # Spring Cache 使用 Redis 作为缓存实现（配合 @EnableCaching 和 @Cacheable 使用）
+  cache:
+    type: redis
+
+  # Redis 连接配置（本地 Redis 服务：D:\Program Files\Redis\redis-server.exe）
+  # 注意：Spring Boot 3.1+ / 4.x 前缀是 spring.data.redis.*（旧的 spring.redis.* 已废弃，IDE 会标红）
+  data:
+    redis:
+      host: localhost
+      # 本地 Redis 端口，配置文件 redis.windows-service.conf 中 port 6379
+      port: 6379
+      # 使用第 0 个数据库（Redis 默认 16 个库，索引 0~15）
+      database: 0
+      # 本地 Redis 未设置密码（配置文件中 # requirepass 为注释状态），此处留空。
+      # 若后续给 Redis 设置了密码，需在这里填写，否则连接会报认证错误。
+      password:
+      # 命令超时时间
+      timeout: 3000ms
+      # 连接超时时间
+      connect-timeout: 3000ms
+      # Lettuce 连接池配置（spring-boot-starter-data-redis 默认客户端）
+      # 需要 commons-pool2 依赖，否则启动报找不到池实现
+      lettuce:
+        pool:
+          # 最大活跃连接数，负数表示不限制
+          max-active: 8
+          # 最大空闲连接数
+          max-idle: 8
+          # 最小空闲连接数
+          min-idle: 0
+          # 获取连接的最大等待时间，负数表示无限等待
+          max-wait: -1ms
+
 # 输出 OpenAPI 3.0.3，兼容 APIPost / Apifox 等只支持 3.0 的工具
 springdoc:
   api-docs:
@@ -22,3 +55,11 @@ mybatis:
   mapper-locations:
     - classpath:dao/*.xml
     - classpath*:com/**/mapper/*.xml
+
+# 自定义Redis key
+redis:
+  key:
+    prefix:
+      authCode: "portal:authCode:"
+    expire:
+      authCode: 120 # 验证码超期时间（临时调大，方便在 Redis Navigator 中观察）

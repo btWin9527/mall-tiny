@@ -7,14 +7,13 @@ import lombok.Setter;
 
 import java.util.List;
 
-
 /**
  * 通用分页返回对象。Service 用 PageHelper.startPage 开启分页，Controller 用 restPage 包装查询结果。
  */
-@Setter
 @Getter
+@Setter
 @Schema(description = "通用分页结果")
-public class CommonPage <T>{
+public class CommonPage<T> {
   @Schema(description = "当前页码")
   private Integer pageNum;
   @Schema(description = "每页条数")

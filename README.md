@@ -1,11 +1,12 @@
 # mall-tiny
 
-一个用于学习「Spring Boot + MyBatis + Redis」后端开发的最小商城后台项目。当前已实现两组接口：
+一个用于学习「Spring Boot + MyBatis + Redis」后端开发的最小商城后台项目。当前已实现三组接口：
 
-- **品牌管理**（`PmsBrand`）：CRUD + 分页，用 Spring Cache 注解缓存列表
+- **品牌管理**（`PmsBrand`）：CRUD + 分页，用 Spring Cache 注解缓存列表，方法级 `@PreAuthorize` 鉴权
 - **会员验证码**（`UmsMember`）：验证码生成与校验，用 `RedisService` 手动存取 Redis
+- **后台登录**（`UmsAdmin`）：`/admin/login` 签发 JWT，`/admin/info` 查看当前用户，`/admin/resourceList` 查看权限资源列表
 
-两组接口都可作为后续新增接口的模板。知识类笔记（MyBatis、Swagger、Redis 原理与踩坑）见 `study.md`。
+前两组接口可作为新增业务接口的模板。知识类笔记（MyBatis、Swagger、Redis、Spring Security + JWT）见 `study.md`。
 
 ## 一、技术栈
 
@@ -19,6 +20,7 @@
 | 代码生成 | MyBatis Generator 1.4.2 | 根据数据库表生成实体、Mapper 接口和 XML |
 | API 文档 | springdoc-openapi 3.2.1 | 自动生成 OpenAPI 3.0 文档与 Swagger UI |
 | Redis | `spring-boot-starter-data-redis` + `starter-cache` + `commons-pool2` | Spring Cache 注解缓存品牌列表；`RedisService` 手动存验证码 |
+| 安全 | Spring Security 7.2.0 + jjwt 0.9.0 + `jaxb-api` 2.3.1 | JWT 无状态认证 + 方法级授权（`@PreAuthorize`） |
 | 工具库 | Lombok、Hutool 5.8.40 | Lombok 简化 get/set，Hutool 通用工具 |
 | 数据库 | MySQL 8 | 数据库名 `mall_tiny` |
 | 构建 | Maven（或项目自带 `mvnw`） | 也可在 IDE 中直接运行 |
@@ -34,6 +36,7 @@
    
    当前均为：`localhost:3306/mall_tiny`，账号 `root`，密码 `root123`。
 5. 验证码的 key 前缀与有效期在 `application.yaml` 的 `redis.key.*` 配置，当前为 `portal:authCode:` + 120 秒。
+6. 登录用户目前写死在内存：`admin` / `macro`，密码均为 `123456`；JWT 密钥与白名单在 `application.yaml` 的 `jwt.*` / `secure.ignored.*`。
 
 ## 三、目录结构与文件作用
 
@@ -48,21 +51,37 @@ mall-tiny/
 │   │   ├── CommonPage.java                   # 统一分页返回体（配合 PageHelper）
 │   │   ├── IErrorCode.java                   # 状态码接口
 │   │   └── ResultCode.java                   # 全局状态码枚举
+│   ├── common/utils/
+│   │   └── JwtTokenUtil.java                 # JWT 签发与校验
+│   ├── component/
+│   │   ├── JwtAuthenticationTokenFilter.java # 解析 token 并写入 SecurityContext
+│   │   ├── RestAuthenticationEntryPoint.java # 未认证返回 401
+│   │   └── RestfulAccessDeniedHandler.java   # 权限不足返回 403
 │   ├── config/
 │   │   ├── MyBatisConfig.java                # @MapperScan 扫描 Mapper 接口
 │   │   ├── OpenApiConfig.java                # OpenAPI 文档配置（文档信息 + 扫描包）
-│   │   └── RedisConfig.java                  # RedisTemplate 序列化 + Spring Cache TTL 定制
+│   │   ├── RedisConfig.java                  # RedisTemplate 序列化 + Spring Cache TTL 定制
+│   │   ├── SecurityConfig.java               # Spring Security 过滤链（白名单、无状态、JWT 过滤器）
+│   │   ├── MallSecurityConfig.java           # 提供 UserDetailsService
+│   │   ├── PasswordEncoderConfig.java        # 提供 PasswordEncoder（独立配置避免循环依赖）
+│   │   └── IgnoreUrlsConfig.java             # 绑定 secure.ignored.urls 白名单
 │   ├── controller/
-│   │   ├── PmsBrandController.java           # 品牌接口层（CRUD 模板，含 @Cacheable/@CacheEvict）
-│   │   └── UmsMemberController.java          # 会员接口层（/sso 验证码获取与校验，Redis 手动操作模板）
+│   │   ├── PmsBrandController.java           # 品牌接口层（CRUD 模板，含 @Cacheable/@CacheEvict/@PreAuthorize）
+│   │   ├── UmsMemberController.java          # 会员接口层（/sso 验证码获取与校验）
+│   │   └── UmsAdminController.java           # 后台登录接口层（/admin/login、/admin/info）
+│   ├── domain/
+│   │   ├── AdminUserDetails.java             # Spring Security 用户主体
+│   │   └── UmsResource.java                  # 权限标识与 URL 对应关系
 │   ├── service/
 │   │   ├── PmsBrandService.java              # 品牌业务接口
 │   │   ├── RedisService.java                 # Redis 操作接口（String/Hash/Set/List，可单独控制 TTL）
 │   │   ├── UmsMemberService.java             # 会员业务接口（验证码生成/校验）
+│   │   ├── UmsAdminService.java              # 后台用户登录业务接口
 │   │   └── impl/
 │   │       ├── PmsBrandServiceImpl.java      # 品牌业务实现，调用 Mapper
 │   │       ├── RedisServiceImpl.java         # RedisService 实现，基于 RedisTemplate 的 opsForXxx
-│   │       └── UmsMemberServiceImpl.java     # 会员业务实现，调用 RedisService 存取验证码
+│   │       ├── UmsMemberServiceImpl.java     # 会员业务实现，调用 RedisService 存取验证码
+│   │       └── UmsAdminServiceImpl.java      # 后台用户实现（内存用户 + BCrypt + JWT 签发）
 │   └── mbg/
 │       ├── Generator.java                    # 手写：运行 MyBatis Generator 的入口
 │       ├── CommentGenerator.java             # 手写：把数据库字段注释写进实体

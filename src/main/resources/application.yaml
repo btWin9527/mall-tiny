@@ -63,3 +63,25 @@ redis:
       authCode: "portal:authCode:"
     expire:
       authCode: 120 # 验证码超期时间（临时调大，方便在 Redis Navigator 中观察）
+
+# 自定义jwt key
+jwt:
+  tokenHeader: Authorization # JWT 存放在请求头中
+  secret: mySecret # JWT 加密使用的密钥
+  expiration: 604800 # JWT 有效期（单位：秒）
+  tokenHead: Bearer # JWT 令牌前缀，和过滤器拼接时为 "Bearer <token>"
+
+secure:
+  ignored:
+    urls: # 安全路径白名单，无需认证即可访问
+      - /swagger-ui/**
+      - /v3/api-docs/**
+      - /swagger-resources/**
+      - /**/*.html
+      - /**/*.js
+      - /**/*.css
+      - /**/*.png
+      - /favicon.ico
+      - /actuator/**
+      - /druid/**
+      - /admin/login

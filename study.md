@@ -3,7 +3,7 @@
 > 围绕本项目真实代码的知识点笔记：少叙述，多看示例。
 >
 > **已掌握**：Java 基础、Spring Boot 基础操作
-> **当前项目涉及**：MyBatis、Spring Cache、RedisService
+> **当前项目涉及**：MyBatis、Spring Cache、RedisService、Spring Security + JWT
 > **待补**：见最后一节
 
 ---
@@ -168,6 +168,7 @@ return brandMapper.selectByExample(new PmsBrandExample());
 8. Controller 写法（第四节）
 9. Spring Cache（5.2～5.4）
 10. RedisService（5.8）
+11. Spring Security + JWT（6.1～6.6）
 
 ---
 
@@ -394,6 +395,122 @@ key = `portal:authCode:<手机号>`；冒号分层便于按前缀筛选、批量
 
 ---
 
-## 六、后续待补充
+## 六、Spring Security + JWT
+
+### 6.1 先把两件事分开
+
+| 概念 | 解决的问题 | 本项目落点 |
+| --- | --- | --- |
+| 认证（authentication） | 你是谁 | 登录换 token；过滤器解析 token 写入 `SecurityContext` |
+| 授权（authorization） | 你能做什么 | `@PreAuthorize("hasAuthority('pms:brand:listAll')")` 比对权限标识 |
+
+JWT 本身不做会话：token 里带用户名和过期时间并用密钥签名；服务端不存 token，每次请求重新验签。
+
+### 6.2 文件地图
+
+| 文件 | 职责 |
+| --- | --- |
+| `common/utils/JwtTokenUtil.java` | 签发 / 解析 / 校验 token（HS512） |
+| `component/JwtAuthenticationTokenFilter.java` | 从请求头取 token，构造 `Authentication` 注入上下文 |
+| `component/RestAuthenticationEntryPoint.java` | 未认证 → 401 JSON |
+| `component/RestfulAccessDeniedHandler.java` | 权限不足 → 403 JSON |
+| `config/SecurityConfig.java` | 过滤链：白名单、无状态、过滤器顺序、异常处理 |
+| `config/MallSecurityConfig.java` | 提供 `UserDetailsService` Bean |
+| `config/PasswordEncoderConfig.java` | 单独放 `PasswordEncoder` Bean，避免循环依赖 |
+| `config/IgnoreUrlsConfig.java` | 绑定 `secure.ignored.urls` 白名单 |
+| `domain/AdminUserDetails.java` | 实现 `UserDetails`，携带用户名 / 密码 / 权限列表 |
+| `service/UmsAdminService.java` + `impl` | 内存用户、登录校验、签发 token |
+| `controller/UmsAdminController.java` | `/admin/login`、`/admin/info`、`/admin/resourceList` |
+
+### 6.3 两条完整调用链
+
+登录换 token：
+
+```
+POST /admin/login  {"username":"admin","password":"123456"}
+  → UmsAdminController.login()
+    → UmsAdminServiceImpl.login()
+      → getAdminByUsername()             // 当前是内存用户，不查 ums_admin 表
+      → passwordEncoder.matches()        // 库里存的是 BCrypt 密文
+      → jwtTokenUtil.generateToken()     // claims: sub=用户名, created=时间, exp=当前+604800s
+  ← CommonResult.success("Bearer " + token)
+```
+
+后续请求鉴权：
+
+```
+GET /brand/listAll  +  Authorization: Bearer <token>
+  → JwtAuthenticationTokenFilter（位于 UsernamePasswordAuthenticationFilter 之前）
+    → 去掉 "Bearer " → JwtTokenUtil.getUserNameFromToken()
+    → UserDetailsService.loadUserByUsername()   // MallSecurityConfig 提供
+    → JwtTokenUtil.validateToken()              // 用户名一致 && 未过期
+    → SecurityContextHolder.setAuthentication(new UsernamePasswordAuthenticationToken(...))
+  → SecurityFilterChain.anyRequest().authenticated()
+  → @PreAuthorize("hasAuthority('pms:brand:listAll')")
+  → PmsBrandController.getBrandList()
+```
+
+### 6.4 配置与约定
+
+```yaml
+jwt:
+  tokenHeader: Authorization
+  secret: mySecret
+  expiration: 604800          # 秒
+  tokenHead: Bearer           # 代码里拼 " "，请求头为 Bearer <token>
+
+secure:
+  ignored:
+    urls:
+      - /admin/login          # 登录本身必须放行
+      - /v3/api-docs/**
+      - /swagger-ui/**
+```
+
+- 白名单前缀是 `secure.ignored`，Java 端 `@ConfigurationProperties(prefix = "secure.ignored")`，两边必须一致
+- `tokenHead` 不带空格；由过滤器和 Controller 统一拼 `" "`，避免 `substring` 后 token 带前导空格
+- `PasswordEncoder` 必须放在**无依赖**的 `PasswordEncoderConfig`：若放在 `SecurityConfig`，会形成
+  `过滤器 → UserDetailsService → UmsAdminService → PasswordEncoder → SecurityConfig → 过滤器` 的循环依赖，启动直接失败
+- Spring Boot 4 对应 Spring Security 7：`authorizeRequests()/antMatchers()/WebSecurityConfigurerAdapter` 已移除，
+  用 `authorizeHttpRequests()` + `requestMatchers()`，方法级注解用 `@EnableMethodSecurity`
+
+### 6.5 401 与 403
+
+| 场景 | 处理器 | 响应 |
+| --- | --- | --- |
+| 无 token / token 失效 / 用户不存在 | `RestAuthenticationEntryPoint` | HTTP 401 + `CommonResult.failed(ResultCode.UNAUTHORIZED)` |
+| token 有效但权限不足 | `RestfulAccessDeniedHandler` | HTTP 403 + `CommonResult.forbidden(...)` |
+
+权限标识必须两边一致：`UmsAdminServiceImpl` 的 `authorityList` 与 `PmsBrandController` 的 `@PreAuthorize`
+都用 `pms:brand:*`。写成 `brand:*` 会全量 403。
+
+### 6.6 自测与踩坑
+
+```bash
+# 登录拿 token
+curl -X POST http://localhost:8080/admin/login \
+  -H "Content-Type: application/json" \
+  -d "{\"username\":\"admin\",\"password\":\"123456\"}"
+
+# 带 token 访问；换 macro/123456 访问 /brand/list 应 403
+curl http://localhost:8080/brand/listAll -H "Authorization: Bearer <token>"
+
+# 不带 token 应 401
+curl http://localhost:8080/brand/listAll
+```
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| 启动报 `WebSecurityConfigurerAdapter` / `ExpressionUrlAuthorizationConfigurer` 找不到 | 换成 Security 7 的 Lambda DSL |
+| 启动报循环依赖 | 把 `PasswordEncoder` 拆到独立配置类 |
+| `NoClassDefFoundError: javax/xml/bind/DatatypeConverter` | jjwt 0.9.0 + Java 17 缺 JAXB，补 `javax.xml.bind:jaxb-api:2.3.1` |
+| 登录也 401 | 白名单前缀写错、YAML 缩进错，或漏了 `/admin/login` |
+| 所有接口 403 | `authorityList` 与 `@PreAuthorize` 的标识不一致 |
+| `UserDetails` 实现类报未覆盖方法 | 方法名是 `getAuthorities()`，不是 `getAuthrities()` |
+| token 里用户名解析为空 | 请求头是 `Bearer xxx`，不能把 `Bearer` 和 token 粘在一起 |
+
+---
+
+## 七、后续待补充
 
 事务（`@Transactional` 传播行为 / 隔离级别 / 回滚规则）、MyBatis-Plus Wrapper、多表关联查询、Jedis vs Lettuce——项目暂未用到，遇到时再展开。

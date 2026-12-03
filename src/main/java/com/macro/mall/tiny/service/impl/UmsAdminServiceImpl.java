@@ -4,52 +4,37 @@ import cn.hutool.core.collection.CollUtil;
 import com.macro.mall.tiny.common.utils.JwtTokenUtil;
 import com.macro.mall.tiny.domain.AdminUserDetails;
 import com.macro.mall.tiny.domain.UmsResource;
+import com.macro.mall.tiny.mbg.mapper.UmsAdminMapper;
+import com.macro.mall.tiny.mbg.model.UmsAdmin;
+import com.macro.mall.tiny.mbg.model.UmsAdminExample;
 import com.macro.mall.tiny.service.UmsAdminService;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
- * 后台用户服务实现：当前用内存中的演示用户，不依赖 ums_admin 表。
+ * 后台用户服务实现：用户数据来自 ums_admin 表，资源列表暂用内存演示数据。
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UmsAdminServiceImpl implements UmsAdminService {
-  /** 存放默认用户信息 */
-  private List<AdminUserDetails> adminUserDetailsList = new ArrayList<>();
-  /** 存放默认资源信息 */
-  private List<UmsResource> resourceList = new ArrayList<>();
-
+  private final UmsAdminMapper adminMapper;
   private final JwtTokenUtil jwtTokenUtil;
   private final PasswordEncoder passwordEncoder;
 
+  /** 存放默认资源信息 */
+  private final List<UmsResource> resourceList = new ArrayList<>();
+
   @PostConstruct
   private void init() {
-    adminUserDetailsList.add(AdminUserDetails.builder()
-            .username("admin")
-            .password(passwordEncoder.encode("123456"))
-            .authorityList(CollUtil.toList(
-                    "pms:brand:create", "pms:brand:update", "pms:brand:delete",
-                    "pms:brand:list", "pms:brand:listAll"))
-            .build());
-    adminUserDetailsList.add(AdminUserDetails.builder()
-            .username("macro")
-            .password(passwordEncoder.encode("123456"))
-            .authorityList(CollUtil.toList("pms:brand:listAll"))
-            .build());
-
     resourceList.add(UmsResource.builder()
             .id(1L)
             .name("pms:brand:create")
@@ -79,13 +64,8 @@ public class UmsAdminServiceImpl implements UmsAdminService {
 
   @Override
   public AdminUserDetails getAdminByUsername(String username) {
-    List<AdminUserDetails> findList = adminUserDetailsList.stream()
-            .filter(item -> item.getUsername().equals(username))
-            .collect(Collectors.toList());
-    if (CollUtil.isNotEmpty(findList)) {
-      return findList.get(0);
-    }
-    return null;
+    UmsAdmin admin = findAdmin(username);
+    return admin == null ? null : toUserDetails(admin);
   }
 
   @Override
@@ -95,21 +75,96 @@ public class UmsAdminServiceImpl implements UmsAdminService {
 
   @Override
   public String login(String username, String password) {
-    String token = null;
-    try {
-      UserDetails userDetails = getAdminByUsername(username);
-      if (userDetails == null) {
-        return token;
-      }
-      if (!passwordEncoder.matches(password, userDetails.getPassword())) {
-        throw new BadCredentialsException("密码不正确");
-      }
-      SecurityContextHolder.getContext().setAuthentication(
-              new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities()));
-      token = jwtTokenUtil.generateToken(userDetails);
-    } catch (AuthenticationException e) {
-      log.warn("登录异常:{}", e.getMessage());
+    UserDetails userDetails = getAdminByUsername(username);
+    if (userDetails == null || !passwordEncoder.matches(password, userDetails.getPassword())) {
+      return null;
     }
-    return token;
+    return generateToken(username);
+  }
+
+  @Override
+  public String generateToken(String username) {
+    UmsAdmin admin = findAdmin(username);
+    if (admin == null) {
+      return null;
+    }
+    UserDetails userDetails = toUserDetails(admin);
+    SecurityContextHolder.getContext().setAuthentication(
+            new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities()));
+    // 记录本次登录时间
+    UmsAdmin loginUpdate = new UmsAdmin();
+    loginUpdate.setId(admin.getId());
+    loginUpdate.setLoginTime(new Date());
+    adminMapper.updateByPrimaryKeySelective(loginUpdate);
+    return jwtTokenUtil.generateToken(userDetails);
+  }
+
+  @Override
+  public String getOtpSecret(String username) {
+    UmsAdmin admin = findAdmin(username);
+    return admin == null ? null : admin.getOtpSecret();
+  }
+
+  @Override
+  public void updateOtpSecret(String username, String secret) {
+    UmsAdmin admin = findAdmin(username);
+    if (admin == null) {
+      return;
+    }
+    UmsAdmin update = new UmsAdmin();
+    update.setId(admin.getId());
+    update.setOtpSecret(secret);
+    adminMapper.updateByPrimaryKeySelective(update);
+  }
+
+  @Override
+  public void clearOtpSecret(String username) {
+    UmsAdmin admin = findAdmin(username);
+    if (admin == null) {
+      return;
+    }
+    // 非选择性更新才能把字段写成 null
+    admin.setOtpSecret(null);
+    adminMapper.updateByPrimaryKey(admin);
+  }
+
+  /** 按用户名查库，status=0 的账号视为不可用 */
+  private UmsAdmin findAdmin(String username) {
+    if (username == null || username.isEmpty()) {
+      return null;
+    }
+    UmsAdminExample example = new UmsAdminExample();
+    example.createCriteria().andUsernameEqualTo(username);
+    List<UmsAdmin> list = adminMapper.selectByExample(example);
+    if (CollUtil.isEmpty(list)) {
+      return null;
+    }
+    UmsAdmin admin = list.get(0);
+    if (!Integer.valueOf(1).equals(admin.getStatus())) {
+      return null;
+    }
+    return admin;
+  }
+
+  /** 数据库实体转成 Spring Security 用户主体 */
+  private AdminUserDetails toUserDetails(UmsAdmin admin) {
+    return AdminUserDetails.builder()
+            .username(admin.getUsername())
+            .password(admin.getPassword())
+            .authorityList(getAuthorityList(admin.getUsername()))
+            .build();
+  }
+
+  /** 权限标识暂按用户名映射，后续改为查 ums_role / ums_resource 关联表 */
+  private List<String> getAuthorityList(String username) {
+    if ("admin".equals(username)) {
+      return CollUtil.toList(
+              "pms:brand:create", "pms:brand:update", "pms:brand:delete",
+              "pms:brand:list", "pms:brand:listAll");
+    }
+    if ("macro".equals(username)) {
+      return CollUtil.toList("pms:brand:listAll");
+    }
+    return CollUtil.toList();
   }
 }

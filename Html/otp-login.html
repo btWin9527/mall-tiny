@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>动态码登录 · App 演示</title>
+  <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
+  <style>
+    [v-cloak] { display: none; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #e8f0fb, #f5f7fb);
+      color: #1f2937;
+      font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 28px 12px;
+    }
+    .phone {
+      width: 390px;
+      max-width: 100%;
+      background: #fff;
+      border-radius: 28px;
+      box-shadow: 0 18px 50px rgba(31, 55, 100, .16);
+      overflow: hidden;
+    }
+    .status-bar {
+      height: 30px;
+      background: #1d4ed8;
+      color: #dbeafe;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+    }
+    .app-bar {
+      background: #1d4ed8;
+      color: #fff;
+      padding: 12px 20px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .app-bar .back {
+      background: rgba(255,255,255,.16);
+      border: 0;
+      color: #fff;
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .app-bar .logout {
+      margin-left: auto;
+      background: transparent;
+      border: 1px solid rgba(255,255,255,.45);
+      color: #fff;
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .app-bar h1 { margin: 0; font-size: 17px; font-weight: 600; }
+    .screen { padding: 22px 20px 28px; min-height: 430px; }
+    .hero { text-align: center; margin-bottom: 22px; }
+    .hero .icon {
+      width: 58px; height: 58px; margin: 0 auto 10px;
+      border-radius: 18px;
+      background: #e8f0ff;
+      color: #1d4ed8;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; font-weight: 700;
+    }
+    .hero h2 { margin: 0 0 4px; font-size: 18px; }
+    .hero p { margin: 0; color: #7b8aa3; font-size: 13px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; margin-bottom: 6px; color: #526071; font-size: 13px; }
+    input {
+      width: 100%;
+      padding: 12px 13px;
+      border: 1px solid #d8e0ec;
+      border-radius: 12px;
+      font-size: 15px;
+      outline: none;
+      background: #fbfcfe;
+    }
+    input:focus { border-color: #2563eb; background: #fff; }
+    .btn {
+      width: 100%;
+      padding: 13px;
+      border: 0;
+      border-radius: 12px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn:disabled { background: #a9bddf; cursor: not-allowed; }
+    .btn.secondary { background: #0f766e; }
+    .btn.ghost { background: #edf1f7; color: #334155; }
+    .btn.danger { background: #dc2626; }
+    .divider { height: 1px; background: #edf1f7; margin: 20px 0; }
+    .card {
+      border: 1px solid #e3e8ef;
+      border-radius: 16px;
+      padding: 16px;
+      background: #fff;
+      margin-bottom: 14px;
+    }
+    .card-title { font-size: 13px; color: #526071; margin-bottom: 8px; }
+    .status-row { display: flex; align-items: center; justify-content: space-between; }
+    .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
+    .badge.on { background: #e8f8f1; color: #0f7a5a; }
+    .badge.off { background: #f1f5f9; color: #64748b; }
+    .code-box { text-align: center; padding: 14px 0 8px; }
+    .code {
+      font: 600 34px/1.2 Consolas, monospace;
+      letter-spacing: 8px;
+      color: #0f766e;
+    }
+    .countdown { color: #94a3b8; font-size: 12px; }
+    .circle {
+      width: 14px; height: 14px; display: inline-block; border-radius: 50%;
+      background: #36d7ae; margin-right: 6px; vertical-align: -1px;
+    }
+    details { margin-top: 14px; font-size: 12px; color: #64748b; }
+    summary { cursor: pointer; color: #7b8aa3; }
+    textarea {
+      width: 100%; margin-top: 6px; padding: 8px 10px;
+      border: 1px solid #e3e8ef; border-radius: 10px;
+      font: 11px/1.5 Consolas, monospace; resize: vertical;
+    }
+    .msg { margin-top: 14px; padding: 10px 12px; border-radius: 12px; font-size: 13px; }
+    .msg.ok { background: #e8f8f1; color: #0f7a5a; }
+    .msg.err { background: #fdf0f1; color: #b42334; }
+    .hint {
+      width: 390px; max-width: 100%; margin-top: 14px;
+      color: #6b7c96; font-size: 12px; text-align: center;
+    }
+    .tabbar {
+      display: flex; border-top: 1px solid #edf1f7; background: #fbfcfe;
+    }
+    .tabbar button {
+      flex: 1; border: 0; background: transparent; padding: 12px 0;
+      color: #94a3b8; font-size: 12px; cursor: pointer;
+    }
+    .tabbar button.active { color: #2563eb; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div id="app" v-cloak>
+    <div class="phone">
+      <div class="status-bar"><span> mall-tiny</span><span>演示版</span></div>
+      <div class="app-bar">
+        <button v-if="view !== 'login'" class="back" @click="goHome">返回</button>
+        <h1>{{ viewTitle }}</h1>
+        <button v-if="token" class="logout" @click="logout">退出</button>
+      </div>
+
+      <div class="screen">
+        <!-- 登录 -->
+        <div v-if="view === 'login'">
+          <div class="hero">
+            <div class="icon">M</div>
+            <h2>欢迎登录</h2>
+            <p>先使用密码登录，再管理动态码设备</p>
+          </div>
+          <div class="field">
+            <label>用户名</label>
+            <input v-model.trim="username" placeholder="test">
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <input v-model.trim="password" type="password" placeholder="请输入密码" @keyup.enter="loginPassword">
+          </div>
+          <button class="btn" @click="loginPassword" :disabled="busyLogin">
+            {{ busyLogin ? '登录中...' : '登录' }}
+          </button>
+        </div>
+
+        <!-- 安全中心 -->
+        <div v-if="view === 'home'">
+          <div class="hero">
+            <div class="icon">安</div>
+            <h2>账号安全</h2>
+            <p>管理当前设备的动态码登录</p>
+          </div>
+
+          <div class="card">
+            <div class="status-row">
+              <span class="card-title">动态码设备</span>
+              <span class="badge" :class="bound ? 'on' : 'off'">{{ bound ? '已绑定' : '未绑定' }}</span>
+            </div>
+
+            <div v-if="bound" class="code-box">
+              <div class="code">{{ code }}</div>
+              <div class="countdown"><span class="circle"></span>{{ remain }} 秒后更新</div>
+            </div>
+            <p v-else class="countdown">当前账号尚未绑定设备，绑定后可用 6 位码直接登录。</p>
+
+            <button v-if="!bound" class="btn secondary" @click="bindDevice" :disabled="busyBind">
+              {{ busyBind ? '绑定中...' : '绑定当前设备' }}
+            </button>
+            <button v-else class="btn" @click="goOtpLogin">使用动态码登录</button>
+            <button v-if="bound" class="btn ghost" @click="unbind" :disabled="busyUnbind">
+              {{ busyUnbind ? '解绑中...' : '解除绑定' }}
+            </button>
+          </div>
+
+          <details>
+            <summary>调试信息：JWT / 密钥（演示保留）</summary>
+            <div>密码登录 JWT：</div>
+            <textarea readonly rows="2">{{ token }}</textarea>
+            <div v-if="secret">设备密钥（Base32）：</div>
+            <textarea v-if="secret" readonly rows="2">{{ secret }}</textarea>
+            <div v-if="otpauthUri">otpauth 绑定串：</div>
+            <textarea v-if="otpauthUri" readonly rows="2">{{ otpauthUri }}</textarea>
+          </details>
+        </div>
+
+        <!-- 绑定确认 -->
+        <div v-if="view === 'bind'">
+          <div class="hero">
+            <div class="icon">绑</div>
+            <h2>确认绑定</h2>
+            <p>请保存密钥，并输入 App 当前显示的 6 位码</p>
+          </div>
+          <div class="card">
+            <div class="card-title">当前动态码</div>
+            <div class="code-box">
+              <div class="code">{{ code }}</div>
+              <div class="countdown"><span class="circle"></span>{{ remain }} 秒后更新</div>
+            </div>
+            <div class="field">
+              <label>6 位动态码</label>
+              <input v-model.trim="code" maxlength="6" inputmode="numeric" placeholder="请输入上方 6 位码">
+            </div>
+            <button class="btn secondary" @click="confirmBind" :disabled="busyConfirm || !/^\d{6}$/.test(code)">
+              {{ busyConfirm ? '确认中...' : '确认绑定' }}
+            </button>
+            <button class="btn ghost" @click="refreshCode">重新计算</button>
+          </div>
+          <details>
+            <summary>调试信息：密钥与绑定串</summary>
+            <textarea readonly rows="2">{{ secret }}</textarea>
+            <textarea readonly rows="2">{{ otpauthUri }}</textarea>
+          </details>
+        </div>
+
+        <!-- 动态码登录 -->
+        <div v-if="view === 'otp'">
+          <div class="hero">
+            <div class="icon">码</div>
+            <h2>动态码登录</h2>
+            <p>用户名 + 本地生成的 6 位码</p>
+          </div>
+          <div class="card">
+            <div class="code-box">
+              <div class="code">{{ code || '------' }}</div>
+              <div class="countdown" v-if="code"><span class="circle"></span>{{ remain }} 秒后更新</div>
+              <div class="countdown" v-else>点击「获取动态码」后显示</div>
+            </div>
+            <div class="field">
+              <label>用户名</label>
+              <input v-model.trim="username" placeholder="test">
+            </div>
+            <div class="field">
+              <label>6 位动态码</label>
+              <input v-model.trim="code" maxlength="6" inputmode="numeric" placeholder="请输入 6 位码">
+            </div>
+            <button class="btn secondary" @click="fetchCode" :disabled="!secret || busyCode">
+              {{ busyCode ? '获取中...' : '获取动态码' }}
+            </button>
+            <button class="btn" @click="loginOtp" :disabled="busyOtpLogin || !/^\d{6}$/.test(code)">
+              {{ busyOtpLogin ? '登录中...' : '登录' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 登录结果 -->
+        <div v-if="view === 'result'">
+          <div class="hero">
+            <div class="icon">✓</div>
+            <h2>登录成功</h2>
+            <p>已通过动态码完成登录</p>
+          </div>
+          <details open>
+            <summary>调试信息：动态码登录返回的 JWT</summary>
+            <textarea readonly rows="4">{{ otpToken }}</textarea>
+          </details>
+          <button class="btn" @click="goHome">返回安全中心</button>
+        </div>
+
+        <div v-if="message" class="msg" :class="ok ? 'ok' : 'err'">{{ message }}</div>
+      </div>
+
+      <div class="tabbar">
+        <button :class="{ active: view === 'login' }" @click="view = 'login'">登录</button>
+        <button :class="{ active: view === 'home' }" @click="goHome">安全中心</button>
+        <button :class="{ active: view === 'otp' }" @click="goOtpLogin">动态码登录</button>
+      </div>
+    </div>
+    <p class="hint">
+      接口固定请求 localhost:8080，已开启 CORS；可用 IDE 预览或 http://localhost:8080/otp-login.html 打开。
+    </p>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+    const API_BASE = 'http://localhost:8080';
+
+    function base32Decode(str) {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      let bits = '';
+      str.toUpperCase().replace(/=+$/, '').split('').forEach(ch => {
+        const index = alphabet.indexOf(ch);
+        if (index >= 0) {
+          bits += index.toString(2).padStart(5, '0');
+        }
+      });
+      const bytes = [];
+      for (let i = 0; i + 8 <= bits.length; i += 8) {
+        bytes.push(parseInt(bits.slice(i, i + 8), 2));
+      }
+      return new Uint8Array(bytes);
+    }
+
+    createApp({
+      data() {
+        return {
+          view: 'login',
+          username: 'test',
+          password: '123456',
+          token: localStorage.getItem('mallTinyToken') || '',
+          secret: localStorage.getItem('mallTinyOtpSecret') || '',
+          otpauthUri: localStorage.getItem('mallTinyOtpUri') || '',
+          bound: false,
+          code: '',
+          otpToken: '',
+          message: '',
+          ok: false,
+          busyLogin: false,
+          busyBind: false,
+          busyConfirm: false,
+          busyUnbind: false,
+          busyOtpLogin: false,
+          busyCode: false,
+          remain: 0,
+          period: Number(localStorage.getItem('mallTinyOtpPeriod') || 30),
+          lastUsedStep: Number(localStorage.getItem('mallTinyOtpLastUsedStep') || -1),
+          timer: null
+        };
+      },
+      computed: {
+        viewTitle() {
+          const titles = {
+            login: '登录',
+            home: '账号安全',
+            bind: '确认绑定',
+            otp: '动态码登录',
+            result: '登录结果'
+          };
+          return titles[this.view];
+        }
+      },
+      async mounted() {
+        await this.loadConfig();
+        if (this.token) {
+          this.view = 'home';
+          this.checkStatus();
+        }
+      },
+      beforeUnmount() {
+        if (this.timer) {
+          clearInterval(this.timer);
+        }
+      },
+      methods: {
+        async request(path, options) {
+          const response = await fetch(API_BASE + path, options);
+          return response.json();
+        },
+        authHeaders() {
+          return { 'Content-Type': 'application/json', 'Authorization': this.token };
+        },
+        async loadConfig() {
+          try {
+            const res = await this.request('/admin/otp/config', { method: 'GET' });
+            if (res.code === 200 && res.data && res.data.periodSeconds > 0) {
+              const serverPeriod = Number(res.data.periodSeconds);
+              if (serverPeriod !== this.period) {
+                this.period = serverPeriod;
+                localStorage.setItem('mallTinyOtpPeriod', String(this.period));
+                // 步长变化后旧的时间窗编号失效，重置避免误判"当前码已使用"
+                this.lastUsedStep = -1;
+                localStorage.removeItem('mallTinyOtpLastUsedStep');
+                this.code = '';
+                this.remain = 0;
+                if (this.timer) {
+                  clearInterval(this.timer);
+                  this.timer = null;
+                }
+              }
+            }
+          } catch (e) {
+            // 同步失败时沿用本地值，不影响演示主流程
+          }
+        },
+        show(text, ok) {
+          this.message = text;
+          this.ok = ok;
+        },
+        goHome() {
+          if (!this.token) {
+            this.view = 'login';
+            return;
+          }
+          this.view = 'home';
+          this.checkStatus();
+        },
+        goOtpLogin() {
+          if (!this.bound && !this.secret) {
+            this.show('请先绑定当前设备', false);
+            return;
+          }
+          this.view = 'otp';
+          if (!this.token) {
+            this.code = '';
+            this.remain = 0;
+            if (this.timer) {
+              clearInterval(this.timer);
+              this.timer = null;
+            }
+            this.show('请点击「获取动态码」', true);
+            return;
+          }
+          if (this.code) {
+            this.refreshCode();
+          } else {
+            this.fetchCode();
+          }
+        },
+        async checkStatus() {
+          try {
+            const res = await this.request('/admin/otp/status', {
+              method: 'GET',
+              headers: this.authHeaders()
+            });
+            if (res.code === 200) {
+              this.bound = res.data.bound;
+              if (this.bound && this.secret) {
+                this.refreshCode();
+              } else if (!this.bound) {
+                this.clearLocalSecret();
+              }
+            }
+          } catch (e) {
+            this.show('状态查询失败：' + e.message, false);
+          }
+        },
+        async loginPassword() {
+          this.busyLogin = true;
+          try {
+            const res = await this.request('/admin/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: this.username, password: this.password })
+            });
+            if (res.code === 200) {
+              this.token = res.data;
+              localStorage.setItem('mallTinyToken', this.token);
+              this.view = 'home';
+              this.show('登录成功', true);
+              this.checkStatus();
+            } else {
+              this.show(res.message || '登录失败', false);
+            }
+          } catch (e) {
+            this.show('请求失败：' + e.message, false);
+          } finally {
+            this.busyLogin = false;
+          }
+        },
+        async logout() {
+          try {
+            if (this.token) {
+              await this.request('/admin/logout', {
+                method: 'POST',
+                headers: this.authHeaders(),
+                body: '{}'
+              });
+            }
+          } catch (e) {
+            // 后端异常时也清理本地 token
+          }
+          this.token = '';
+          this.otpToken = '';
+          this.code = '';
+          this.remain = 0;
+          if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+          }
+          localStorage.removeItem('mallTinyToken');
+          this.view = 'login';
+          this.show('已退出登录，设备绑定仍保留', true);
+        },
+        async bindDevice() {
+          this.busyBind = true;
+          try {
+            const res = await this.request('/admin/otp/bind/request', {
+              method: 'POST',
+              headers: this.authHeaders(),
+              body: '{}'
+            });
+            if (res.code === 200) {
+              this.secret = res.data.secret;
+              this.otpauthUri = res.data.otpauthUri;
+              this.period = res.data.periodSeconds || 30;
+              this.lastUsedStep = -1;
+              localStorage.removeItem('mallTinyOtpLastUsedStep');
+              localStorage.setItem('mallTinyOtpSecret', this.secret);
+              localStorage.setItem('mallTinyOtpUri', this.otpauthUri);
+              localStorage.setItem('mallTinyOtpPeriod', String(this.period));
+              this.view = 'bind';
+              await this.refreshCode();
+              this.show('请在 App 保存密钥后确认绑定', true);
+            } else {
+              this.show(res.message || '绑定申请失败', false);
+            }
+          } catch (e) {
+            this.show('请求失败：' + e.message, false);
+          } finally {
+            this.busyBind = false;
+          }
+        },
+        async confirmBind() {
+          this.busyConfirm = true;
+          try {
+            const res = await this.request('/admin/otp/bind/confirm', {
+              method: 'POST',
+              headers: this.authHeaders(),
+              body: JSON.stringify({ code: this.code })
+            });
+            if (res.code === 200) {
+              this.bound = true;
+              this.view = 'home';
+              this.markCurrentCodeUsed();
+              this.code = '';
+              this.scheduleNextCode();
+              this.show('绑定成功，当前码已失效，请等待下一组动态码', true);
+            } else {
+              this.show(res.message || '确认失败', false);
+            }
+          } catch (e) {
+            this.show('请求失败：' + e.message, false);
+          } finally {
+            this.busyConfirm = false;
+          }
+        },
+        async unbind() {
+          this.busyUnbind = true;
+          try {
+            const res = await this.request('/admin/otp/unbind', {
+              method: 'POST',
+              headers: this.authHeaders(),
+              body: '{}'
+            });
+            if (res.code === 200) {
+              this.bound = false;
+              this.clearLocalSecret();
+              this.show('已解除绑定', true);
+            } else {
+              this.show(res.message || '解绑失败', false);
+            }
+          } catch (e) {
+            this.show('请求失败：' + e.message, false);
+          } finally {
+            this.busyUnbind = false;
+          }
+        },
+        clearLocalSecret() {
+          this.secret = '';
+          this.otpauthUri = '';
+          this.code = '';
+          this.remain = 0;
+          if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+          }
+          localStorage.removeItem('mallTinyOtpSecret');
+          localStorage.removeItem('mallTinyOtpUri');
+          localStorage.removeItem('mallTinyOtpPeriod');
+          this.lastUsedStep = -1;
+          localStorage.removeItem('mallTinyOtpLastUsedStep');
+        },
+        async fetchCode() {
+          if (!this.secret) {
+            this.show('请先绑定当前设备', false);
+            return;
+          }
+          this.busyCode = true;
+          try {
+            await this.loadConfig();
+            if (this.currentStep() === this.lastUsedStep) {
+              this.code = '';
+              this.scheduleNextCode();
+              this.show('当前码已使用，请等待下一组动态码', true);
+              return;
+            }
+            await this.refreshCode();
+            this.show('已获取当前动态码', true);
+          } catch (e) {
+            this.show('获取失败：' + e.message, false);
+          } finally {
+            this.busyCode = false;
+          }
+        },
+        async loginOtp() {
+          if (!/^\d{6}$/.test(this.code)) {
+            this.show('请输入 6 位数字动态码', false);
+            return;
+          }
+          this.busyOtpLogin = true;
+          try {
+            const res = await this.request('/admin/login/otp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: this.username, code: this.code })
+            });
+            if (res.code === 200) {
+              this.markCurrentCodeUsed();
+              this.code = '';
+              if (this.timer) {
+                clearInterval(this.timer);
+                this.timer = null;
+              }
+              this.otpToken = res.data;
+              this.view = 'result';
+              this.show('动态码登录成功，当前码已失效', true);
+            } else {
+              this.show(res.message || '动态码登录失败', false);
+            }
+          } catch (e) {
+            this.show('请求失败：' + e.message, false);
+          } finally {
+            this.busyOtpLogin = false;
+          }
+        },
+        currentStep() {
+          return Math.floor(Date.now() / 1000 / this.period);
+        },
+        markCurrentCodeUsed() {
+          this.lastUsedStep = this.currentStep();
+          localStorage.setItem('mallTinyOtpLastUsedStep', String(this.lastUsedStep));
+        },
+        scheduleNextCode() {
+          this.remain = this.period - (Math.floor(Date.now() / 1000) % this.period);
+          if (this.timer) {
+            clearInterval(this.timer);
+          }
+          this.timer = setInterval(() => {
+            this.remain--;
+            if (this.remain <= 0) {
+              clearInterval(this.timer);
+              this.timer = null;
+              this.refreshCode();
+            }
+          }, 1000);
+        },
+        async refreshCode() {
+          if (!this.secret) {
+            return;
+          }
+          const step = this.currentStep();
+          if (step === this.lastUsedStep) {
+            this.code = '';
+            this.scheduleNextCode();
+            return;
+          }
+          this.code = await this.generateCode();
+          this.remain = this.period - (Math.floor(Date.now() / 1000) % this.period);
+          if (this.timer) {
+            clearInterval(this.timer);
+          }
+          this.timer = setInterval(() => {
+            this.remain--;
+            if (this.remain <= 0) {
+              this.refreshCode();
+            }
+          }, 1000);
+        },
+        async generateCode() {
+          const keyBytes = base32Decode(this.secret);
+          const key = await crypto.subtle.importKey(
+                  'raw', keyBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+          const counter = Math.floor(Math.floor(Date.now() / 1000) / this.period);
+          const buffer = new ArrayBuffer(8);
+          const view = new DataView(buffer);
+          view.setUint32(0, Math.floor(counter / 0x100000000), false);
+          view.setUint32(4, counter >>> 0, false);
+          const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, buffer));
+          const offset = signature[signature.length - 1] & 0x0f;
+          const bin = ((signature[offset] & 0x7f) << 24)
+                  | (signature[offset + 1] << 16)
+                  | (signature[offset + 2] << 8)
+                  | signature[offset + 3];
+          return String(bin % 1000000).padStart(6, '0');
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

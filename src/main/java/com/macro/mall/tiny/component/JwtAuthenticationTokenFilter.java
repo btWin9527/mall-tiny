@@ -1,6 +1,7 @@
 package com.macro.mall.tiny.component;
 
 import com.macro.mall.tiny.common.utils.JwtTokenUtil;
+import com.macro.mall.tiny.service.RedisService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +31,10 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
 
   private final UserDetailsService userDetailsService;
   private final JwtTokenUtil jwtTokenUtil;
+  private final RedisService redisService;
+
+  @Value("${jwt.blacklist.prefix:jwt:blacklist:}")
+  private String blacklistPrefix;
 
   @Value("${jwt.tokenHeader}")
   private String tokenHeader;
@@ -43,6 +48,11 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter {
     String prefix = tokenHead + " ";
     if (authHeader != null && authHeader.startsWith(prefix)) {
       String authToken = authHeader.substring(prefix.length());
+      if (Boolean.TRUE.equals(redisService.hasKey(blacklistPrefix + authToken))) {
+        LOGGER.info("token 已退出登录");
+        chain.doFilter(request, response);
+        return;
+      }
       String username = jwtTokenUtil.getUserNameFromToken(authToken);
       LOGGER.info("checking username:{}", username);
       if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {

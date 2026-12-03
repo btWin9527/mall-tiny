@@ -44,6 +44,15 @@ spring:
           min-idle: 0
           # 获取连接的最大等待时间，负数表示无限等待
           max-wait: -1ms
+    elasticsearch:
+      repositories:
+        enabled: true
+  elasticsearch:
+    uris: http://localhost:9200
+  # 把项目根目录 Html/ 映射为静态资源，调试页可同源访问
+  web:
+    resources:
+      static-locations: classpath:/META-INF/resources/,classpath:/resources/,classpath:/static/,classpath:/public/,file:./Html/
 
 # 输出 OpenAPI 3.0.3，兼容 APIPost / Apifox 等只支持 3.0 的工具
 springdoc:
@@ -64,12 +73,23 @@ redis:
     expire:
       authCode: 120 # 验证码超期时间（临时调大，方便在 Redis Navigator 中观察）
 
+# 动态码登录（方案 A）：每用户随机密钥存 ums_admin.otp_secret，App 本地算码
+otp:
+  issuer: mall-tiny        # otpauth 绑定串中的发行方名称
+  step-seconds: 30         # 将军令默认：每 30 秒更新一次
+  window: 1                # 校验 T-1/T/T+1，容忍一个时间步偏差，单个码最长约 60 秒
+  fail-limit: 5
+  key:
+    prefix: "otp:"         # Redis key：otp:used:<用户名>:<时间窗>、otp:fail:<用户名>
+
 # 自定义jwt key
 jwt:
   tokenHeader: Authorization # JWT 存放在请求头中
   secret: mySecret # JWT 加密使用的密钥
   expiration: 604800 # JWT 有效期（单位：秒）
   tokenHead: Bearer # JWT 令牌前缀，和过滤器拼接时为 "Bearer <token>"
+  blacklist:
+    prefix: "jwt:blacklist:" # 退出登录后 token 黑名单 key 前缀
 
 secure:
   ignored:
@@ -85,3 +105,5 @@ secure:
       - /actuator/**
       - /druid/**
       - /admin/login
+      - /admin/login/otp
+      - /admin/otp/config

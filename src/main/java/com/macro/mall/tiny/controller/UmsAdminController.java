@@ -3,9 +3,11 @@ package com.macro.mall.tiny.controller;
 import com.macro.mall.tiny.common.api.CommonResult;
 import com.macro.mall.tiny.domain.AdminUserDetails;
 import com.macro.mall.tiny.domain.UmsResource;
+import com.macro.mall.tiny.service.RedisService;
 import com.macro.mall.tiny.service.UmsAdminService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -13,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,9 +36,19 @@ public class UmsAdminController {
   private static final Logger LOGGER = LoggerFactory.getLogger(UmsAdminController.class);
 
   private final UmsAdminService adminService;
+  private final RedisService redisService;
+
+  @Value("${jwt.tokenHeader}")
+  private String tokenHeader;
 
   @Value("${jwt.tokenHead}")
   private String tokenHead;
+
+  @Value("${jwt.expiration}")
+  private Long expiration;
+
+  @Value("${jwt.blacklist.prefix:jwt:blacklist:}")
+  private String blacklistPrefix;
 
   @Operation(summary = "登录", description = "校验用户名密码，成功返回带 Bearer 前缀的 JWT")
   @PostMapping("/login")
@@ -46,6 +59,20 @@ public class UmsAdminController {
       return CommonResult.validateFailed("用户名或密码错误");
     }
     return CommonResult.success(tokenHead + " " + token);
+  }
+
+  @Operation(summary = "退出登录", description = "把当前 JWT 加入 Redis 黑名单，需携带 Authorization")
+  @PostMapping("/logout")
+  public CommonResult<Void> logout(HttpServletRequest request) {
+    String authHeader = request.getHeader(tokenHeader);
+    String prefix = tokenHead + " ";
+    if (authHeader != null && authHeader.startsWith(prefix)) {
+      String token = authHeader.substring(prefix.length());
+      redisService.set(blacklistPrefix + token, 1, expiration);
+    }
+    SecurityContextHolder.clearContext();
+    LOGGER.info("logout");
+    return CommonResult.success(null);
   }
 
   @Operation(summary = "资源列表", description = "返回权限标识与 URL 的对应关系，需携带 token")

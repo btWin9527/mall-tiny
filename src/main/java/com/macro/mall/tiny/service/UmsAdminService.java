@@ -21,4 +21,24 @@ public interface UmsAdminService {
    * 登录
    */
   String login(String username, String password);
+
+  /**
+   * 签发 JWT：密码登录与动态码登录共用
+   */
+  String generateToken(String username);
+
+  /**
+   * 获取用户动态码密钥，未绑定返回 null
+   */
+  String getOtpSecret(String username);
+
+  /**
+   * 保存用户动态码密钥
+   */
+  void updateOtpSecret(String username, String secret);
+
+  /**
+   * 清空用户动态码密钥（解除绑定）
+   */
+  void clearOtpSecret(String username);
 }

@@ -23,6 +23,11 @@ public interface UmsAdminService {
   String login(String username, String password);
 
   /**
+   * 校验当前用户的明文密码，用于绑定/解绑动态码前的二次确认
+   */
+  boolean checkPassword(String username, String rawPassword);
+
+  /**
    * 签发 JWT：密码登录与动态码登录共用
    */
   String generateToken(String username);

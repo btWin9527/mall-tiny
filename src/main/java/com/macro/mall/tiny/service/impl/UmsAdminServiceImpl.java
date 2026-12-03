@@ -2,6 +2,7 @@ package com.macro.mall.tiny.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
 import com.macro.mall.tiny.common.utils.JwtTokenUtil;
+import com.macro.mall.tiny.common.utils.OtpSecretCipher;
 import com.macro.mall.tiny.domain.AdminUserDetails;
 import com.macro.mall.tiny.domain.UmsResource;
 import com.macro.mall.tiny.mbg.mapper.UmsAdminMapper;
@@ -29,6 +30,7 @@ public class UmsAdminServiceImpl implements UmsAdminService {
   private final UmsAdminMapper adminMapper;
   private final JwtTokenUtil jwtTokenUtil;
   private final PasswordEncoder passwordEncoder;
+  private final OtpSecretCipher otpSecretCipher;
 
   /** 存放默认资源信息 */
   private final List<UmsResource> resourceList = new ArrayList<>();
@@ -83,6 +85,15 @@ public class UmsAdminServiceImpl implements UmsAdminService {
   }
 
   @Override
+  public boolean checkPassword(String username, String rawPassword) {
+    if (rawPassword == null || rawPassword.isEmpty()) {
+      return false;
+    }
+    UserDetails userDetails = getAdminByUsername(username);
+    return userDetails != null && passwordEncoder.matches(rawPassword, userDetails.getPassword());
+  }
+
+  @Override
   public String generateToken(String username) {
     UmsAdmin admin = findAdmin(username);
     if (admin == null) {
@@ -102,7 +113,7 @@ public class UmsAdminServiceImpl implements UmsAdminService {
   @Override
   public String getOtpSecret(String username) {
     UmsAdmin admin = findAdmin(username);
-    return admin == null ? null : admin.getOtpSecret();
+    return admin == null ? null : otpSecretCipher.decrypt(admin.getOtpSecret());
   }
 
   @Override
@@ -113,7 +124,7 @@ public class UmsAdminServiceImpl implements UmsAdminService {
     }
     UmsAdmin update = new UmsAdmin();
     update.setId(admin.getId());
-    update.setOtpSecret(secret);
+    update.setOtpSecret(otpSecretCipher.encrypt(secret));
     adminMapper.updateByPrimaryKeySelective(update);
   }
 

@@ -26,6 +26,9 @@ public class UmsAdminOtpServiceImpl implements UmsAdminOtpService {
   private static final String HMAC_SHA1 = "HmacSHA1";
   private static final int SECRET_BYTES = 20;
   private static final int MOD = 1_000_000;
+  private static final int CODE_LENGTH = 6;
+  /** 用户不存在/未绑定时用于等量计算的假密钥，降低账号枚举的时序差异 */
+  private static final String DUMMY_SECRET = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
   private final UmsAdminService adminService;
   private final RedisService redisService;
@@ -39,6 +42,15 @@ public class UmsAdminOtpServiceImpl implements UmsAdminOtpService {
   @Value("${otp.fail-limit}")
   private int failLimit;
 
+  @Value("${otp.fail-window-seconds:300}")
+  private long failWindowSeconds;
+
+  @Value("${otp.ip-fail-limit:20}")
+  private int ipFailLimit;
+
+  @Value("${otp.pending-ttl-seconds:600}")
+  private long pendingTtlSeconds;
+
   @Value("${otp.key.prefix}")
   private String keyPrefix;
 
@@ -50,50 +62,69 @@ public class UmsAdminOtpServiceImpl implements UmsAdminOtpService {
     byte[] bytes = new byte[SECRET_BYTES];
     new SecureRandom().nextBytes(bytes);
     String secret = Base32.encode(bytes).replace("=", "");
-    adminService.updateOtpSecret(username, secret);
-    // 重新绑定时清掉当前时间窗的使用标记，避免旧标记影响新码登录
-    clearRedisState(username);
+    // 仅暂存待确认密钥，确认前不覆盖已生效的旧密钥
+    redisService.set(pendingKey(username), secret, pendingTtlSeconds);
     return secret;
   }
 
   @Override
   public boolean confirmBind(String username, String code) {
-    String secret = getBoundSecret(username, code);
-    if (secret == null) {
+    if (StrUtil.isBlank(username) || adminService.getAdminByUsername(username) == null) {
       return false;
     }
+    if (!isValidCode(code)) {
+      return false;
+    }
+    Object pending = redisService.get(pendingKey(username));
+    if (pending == null) {
+      return false;
+    }
+    String secret = pending.toString();
     long step = matchStep(secret, code);
-    // 确认绑定已经消费了当前时间窗的码，不能再用于登录
-    return step >= 0 && markUsed(username, step);
+    if (step < 0) {
+      return false;
+    }
+    // 确认通过后才写入数据库；单设备模型，新密钥覆盖旧密钥
+    adminService.updateOtpSecret(username, secret);
+    redisService.del(pendingKey(username));
+    // 确认用的码不能再用于登录
+    markUsed(username, step);
+    return true;
   }
 
   @Override
-  public String login(String username, String code) {
-    if (adminService.getAdminByUsername(username) == null) {
+  public String login(String username, String code, String ip) {
+    if (StrUtil.isBlank(username) || !isValidCode(code)) {
       return null;
     }
-    String failKey = keyPrefix + "fail:" + username;
-    Object failValue = redisService.get(failKey);
-    int fails = failValue == null ? 0 : ((Number) failValue).intValue();
-    if (fails >= failLimit) {
+    // IP 维度限流先于用户判断，防止对不存在的用户名无限探测
+    if (isLocked(ipFailKey(ip), ipFailLimit)) {
       return null;
     }
-
-    String secret = adminService.getOtpSecret(username);
+    if (isLocked(failKey(username), failLimit)) {
+      return null;
+    }
+    boolean exists = adminService.getAdminByUsername(username) != null;
+    String secret = exists ? adminService.getOtpSecret(username) : null;
     if (StrUtil.isBlank(secret)) {
+      // 常量时间：不存在/未绑定也做一次等价计算，降低账号枚举的时序差异
+      matchStep(DUMMY_SECRET, code);
+      recordFailure(username, ip, exists);
       return null;
     }
     long step = matchStep(secret, code);
-    if (step < 0 || !markUsed(username, step)) {
-      if (fails == 0) {
-        redisService.set(failKey, 1, ttlSeconds());
-      } else {
-        redisService.incr(failKey, 1);
+    if (step >= 0) {
+      if (markUsed(username, step)) {
+        // 登录成功清账号失败计数；IP 计数保留，防批量撞库
+        clearFailState(username);
+        return adminService.generateToken(username);
       }
+      // 码正确但已被使用：不计失败，直接拒绝
       return null;
     }
-    redisService.del(failKey);
-    return adminService.generateToken(username);
+    // 用户不存在 / 未绑定 / 码错误：统一计失败
+    recordFailure(username, ip, exists);
+    return null;
   }
 
   @Override
@@ -113,7 +144,9 @@ public class UmsAdminOtpServiceImpl implements UmsAdminOtpService {
       return false;
     }
     adminService.clearOtpSecret(username);
-    clearRedisState(username);
+    clearUsedState(username);
+    clearFailState(username);
+    redisService.del(pendingKey(username));
     return true;
   }
 
@@ -122,24 +155,77 @@ public class UmsAdminOtpServiceImpl implements UmsAdminOtpService {
     return stepSeconds - (Instant.now().getEpochSecond() % stepSeconds);
   }
 
-  /** 清理防重放和失败计数，绑定/解绑都调用 */
-  private void clearRedisState(String username) {
-    for (long step = currentStep() - window; step <= currentStep() + window; step++) {
-      redisService.del(keyPrefix + "used:" + username + ":" + step);
+  /** 清理当前时间窗及相邻窗口的防重放标记 */
+  private void clearUsedState(String username) {
+    long current = currentStep();
+    for (long step = current - window; step <= current + window; step++) {
+      redisService.del(usedKey(username, step));
     }
-    redisService.del(keyPrefix + "fail:" + username);
   }
 
-  /** 确认绑定前先检查格式与用户状态 */
-  private String getBoundSecret(String username, String code) {
-    if (StrUtil.isBlank(username) || StrUtil.isBlank(code) || code.length() != 6 || !StrUtil.isNumeric(code)) {
-      return null;
+  private void clearFailState(String username) {
+    redisService.del(failKey(username));
+  }
+
+  /** 同一时间窗的码只允许使用一次，用 SETNX 保证原子 */
+  private boolean markUsed(String username, long step) {
+    return Boolean.TRUE.equals(redisService.setIfAbsent(usedKey(username, step), 1, usedTtlSeconds()));
+  }
+
+  /** 记录一次失败：IP 维度始终计数，账号维度仅在用户存在时计数 */
+  private void recordFailure(String username, String ip, boolean userExists) {
+    incrWithTtl(ipFailKey(ip), failWindowSeconds);
+    if (userExists) {
+      incrWithTtl(failKey(username), failWindowSeconds);
     }
-    if (adminService.getAdminByUsername(username) == null) {
-      return null;
+  }
+
+  /** 计数自增，首次计数时设置过期时间，形成固定窗口 */
+  private void incrWithTtl(String key, long ttl) {
+    Long count = redisService.incr(key, 1);
+    if (count != null && count == 1L) {
+      redisService.expire(key, ttl);
     }
-    String secret = adminService.getOtpSecret(username);
-    return StrUtil.isBlank(secret) ? null : secret;
+  }
+
+  private boolean isLocked(String key, int limit) {
+    Object value = redisService.get(key);
+    if (value == null) {
+      return false;
+    }
+    try {
+      return Long.parseLong(value.toString()) >= limit;
+    } catch (NumberFormatException e) {
+      return false;
+    }
+  }
+
+  private long usedTtlSeconds() {
+    return stepSeconds * (2L * window + 1);
+  }
+
+  private boolean isValidCode(String code) {
+    return StrUtil.isNotBlank(code) && code.length() == CODE_LENGTH && StrUtil.isNumeric(code);
+  }
+
+  private long currentStep() {
+    return Instant.now().getEpochSecond() / stepSeconds;
+  }
+
+  private String pendingKey(String username) {
+    return keyPrefix + "pending:" + username;
+  }
+
+  private String usedKey(String username, long step) {
+    return keyPrefix + "used:" + username + ":" + step;
+  }
+
+  private String failKey(String username) {
+    return keyPrefix + "fail:" + username;
+  }
+
+  private String ipFailKey(String ip) {
+    return keyPrefix + "fail:ip:" + (StrUtil.isBlank(ip) ? "unknown" : ip);
   }
 
   /** 找到匹配的时间窗编号，未匹配返回 -1 */
@@ -154,24 +240,6 @@ public class UmsAdminOtpServiceImpl implements UmsAdminOtpService {
       }
     }
     return -1;
-  }
-
-  /** 同一时间窗的码只允许使用一次，hasKey + set 为演示实现 */
-  private boolean markUsed(String username, long step) {
-    String usedKey = keyPrefix + "used:" + username + ":" + step;
-    if (Boolean.TRUE.equals(redisService.hasKey(usedKey))) {
-      return false;
-    }
-    redisService.set(usedKey, 1, ttlSeconds());
-    return true;
-  }
-
-  private long ttlSeconds() {
-    return stepSeconds * (2L * window + 1);
-  }
-
-  private long currentStep() {
-    return Instant.now().getEpochSecond() / stepSeconds;
   }
 
   private byte[] decodeSecret(String secret) {

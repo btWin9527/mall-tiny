@@ -15,9 +15,9 @@ public interface UmsAdminOtpService {
   boolean confirmBind(String username, String code);
 
   /**
-   * 用户名 + 动态码登录，成功返回 JWT，失败返回 null
+   * 用户名 + 动态码登录，成功返回 JWT，失败返回 null；ip 用于 IP 维度防爆破限流
    */
-  String login(String username, String code);
+  String login(String username, String code, String ip);
 
   /**
    * 当前用户是否已绑定动态码

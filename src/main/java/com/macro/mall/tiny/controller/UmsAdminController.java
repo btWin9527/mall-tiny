@@ -4,6 +4,7 @@ import com.macro.mall.tiny.common.api.CommonResult;
 import com.macro.mall.tiny.domain.AdminUserDetails;
 import com.macro.mall.tiny.domain.UmsResource;
 import com.macro.mall.tiny.service.RedisService;
+import com.macro.mall.tiny.service.UmsAdminAuditService;
 import com.macro.mall.tiny.service.UmsAdminService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,6 +38,7 @@ public class UmsAdminController {
 
   private final UmsAdminService adminService;
   private final RedisService redisService;
+  private final UmsAdminAuditService auditService;
 
   @Value("${jwt.tokenHeader}")
   private String tokenHeader;
@@ -52,12 +54,15 @@ public class UmsAdminController {
 
   @Operation(summary = "登录", description = "校验用户名密码，成功返回带 Bearer 前缀的 JWT")
   @PostMapping("/login")
-  public CommonResult<String> login(@RequestBody LoginParam loginParam) {
+  public CommonResult<String> login(@RequestBody LoginParam loginParam, HttpServletRequest request) {
     LOGGER.debug("login:{}", loginParam.getUsername());
     String token = adminService.login(loginParam.getUsername(), loginParam.getPassword());
+    String ip = resolveIp(request);
     if (token == null) {
+      auditService.record(loginParam.getUsername(), "LOGIN_PASSWORD", false, ip, "用户名或密码错误");
       return CommonResult.validateFailed("用户名或密码错误");
     }
+    auditService.record(loginParam.getUsername(), "LOGIN_PASSWORD", true, ip, null);
     return CommonResult.success(tokenHead + " " + token);
   }
 
@@ -73,6 +78,15 @@ public class UmsAdminController {
     SecurityContextHolder.clearContext();
     LOGGER.info("logout");
     return CommonResult.success(null);
+  }
+
+  /** 取真实客户端 IP，代理场景优先用 X-Forwarded-For 首个地址 */
+  private String resolveIp(HttpServletRequest request) {
+    String forwarded = request.getHeader("X-Forwarded-For");
+    if (forwarded != null && !forwarded.isBlank()) {
+      return forwarded.split(",")[0].trim();
+    }
+    return request.getRemoteAddr();
   }
 
   @Operation(summary = "资源列表", description = "返回权限标识与 URL 的对应关系，需携带 token")

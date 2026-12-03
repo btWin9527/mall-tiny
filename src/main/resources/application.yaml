@@ -76,11 +76,17 @@ redis:
 # 动态码登录（方案 A）：每用户随机密钥存 ums_admin.otp_secret，App 本地算码
 otp:
   issuer: mall-tiny        # otpauth 绑定串中的发行方名称
-  step-seconds: 30         # 将军令默认：每 30 秒更新一次
-  window: 1                # 校验 T-1/T/T+1，容忍一个时间步偏差，单个码最长约 60 秒
-  fail-limit: 5
+  step-seconds: 30         # RFC 6238 标准默认：每 30 秒更新一次
+  window: 1                # 校验 T-1/T/T+1，容忍约一个时间步偏差，单个码最长约 60 秒
+  fail-limit: 5            # 同一账号在 fail-window-seconds 内允许的失败次数
+  fail-window-seconds: 300 # 失败计数窗口，同时也是超限后的锁定时间
+  ip-fail-limit: 20        # 同一 IP 在 fail-window-seconds 内允许的失败次数
+  pending-ttl-seconds: 600 # 绑定申请（待确认密钥）有效期
+  enc:
+    # 密钥加密主密钥：生产用环境变量 OTP_ENC_KEY 覆盖，切勿把真实密钥提交到仓库
+    key: ${OTP_ENC_KEY:mall-tiny-dev-otp-key-change-in-prod}
   key:
-    prefix: "otp:"         # Redis key：otp:used:<用户名>:<时间窗>、otp:fail:<用户名>
+    prefix: "otp:"         # Redis key：otp:used: / otp:fail: / otp:fail:ip: / otp:pending:
 
 # 自定义jwt key
 jwt:
@@ -106,4 +112,3 @@ secure:
       - /druid/**
       - /admin/login
       - /admin/login/otp
-      - /admin/otp/config

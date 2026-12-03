@@ -204,6 +204,10 @@
             </div>
             <p v-else class="countdown">当前账号尚未绑定设备，绑定后可用 6 位码直接登录。</p>
 
+            <div class="field" style="margin-top:10px">
+              <label>操作密码（绑定/解绑需校验）</label>
+              <input v-model.trim="opPassword" type="password" placeholder="请输入当前密码">
+            </div>
             <button v-if="!bound" class="btn secondary" @click="bindDevice" :disabled="busyBind">
               {{ busyBind ? '绑定中...' : '绑定当前设备' }}
             </button>
@@ -337,6 +341,7 @@
           view: 'login',
           username: 'test',
           password: '123456',
+          opPassword: '123456',
           token: localStorage.getItem('mallTinyToken') || '',
           secret: localStorage.getItem('mallTinyOtpSecret') || '',
           otpauthUri: localStorage.getItem('mallTinyOtpUri') || '',
@@ -352,7 +357,8 @@
           busyOtpLogin: false,
           busyCode: false,
           remain: 0,
-          period: Number(localStorage.getItem('mallTinyOtpPeriod') || 30),
+          // 标准 TOTP 步长固定 30 秒，与服务端 otp.step-seconds 一致，不向接口查询
+          period: 30,
           lastUsedStep: Number(localStorage.getItem('mallTinyOtpLastUsedStep') || -1),
           timer: null
         };
@@ -369,8 +375,7 @@
           return titles[this.view];
         }
       },
-      async mounted() {
-        await this.loadConfig();
+      mounted() {
         if (this.token) {
           this.view = 'home';
           this.checkStatus();
@@ -388,29 +393,6 @@
         },
         authHeaders() {
           return { 'Content-Type': 'application/json', 'Authorization': this.token };
-        },
-        async loadConfig() {
-          try {
-            const res = await this.request('/admin/otp/config', { method: 'GET' });
-            if (res.code === 200 && res.data && res.data.periodSeconds > 0) {
-              const serverPeriod = Number(res.data.periodSeconds);
-              if (serverPeriod !== this.period) {
-                this.period = serverPeriod;
-                localStorage.setItem('mallTinyOtpPeriod', String(this.period));
-                // 步长变化后旧的时间窗编号失效，重置避免误判"当前码已使用"
-                this.lastUsedStep = -1;
-                localStorage.removeItem('mallTinyOtpLastUsedStep');
-                this.code = '';
-                this.remain = 0;
-                if (this.timer) {
-                  clearInterval(this.timer);
-                  this.timer = null;
-                }
-              }
-            }
-          } catch (e) {
-            // 同步失败时沿用本地值，不影响演示主流程
-          }
         },
         show(text, ok) {
           this.message = text;
@@ -517,17 +499,15 @@
             const res = await this.request('/admin/otp/bind/request', {
               method: 'POST',
               headers: this.authHeaders(),
-              body: '{}'
+              body: JSON.stringify({ password: this.opPassword })
             });
             if (res.code === 200) {
               this.secret = res.data.secret;
               this.otpauthUri = res.data.otpauthUri;
-              this.period = res.data.periodSeconds || 30;
               this.lastUsedStep = -1;
               localStorage.removeItem('mallTinyOtpLastUsedStep');
               localStorage.setItem('mallTinyOtpSecret', this.secret);
               localStorage.setItem('mallTinyOtpUri', this.otpauthUri);
-              localStorage.setItem('mallTinyOtpPeriod', String(this.period));
               this.view = 'bind';
               await this.refreshCode();
               this.show('请在 App 保存密钥后确认绑定', true);
@@ -570,7 +550,7 @@
             const res = await this.request('/admin/otp/unbind', {
               method: 'POST',
               headers: this.authHeaders(),
-              body: '{}'
+              body: JSON.stringify({ password: this.opPassword })
             });
             if (res.code === 200) {
               this.bound = false;
@@ -596,6 +576,7 @@
           }
           localStorage.removeItem('mallTinyOtpSecret');
           localStorage.removeItem('mallTinyOtpUri');
+          // 清理早期版本残留的周期缓存，避免误导
           localStorage.removeItem('mallTinyOtpPeriod');
           this.lastUsedStep = -1;
           localStorage.removeItem('mallTinyOtpLastUsedStep');
@@ -607,7 +588,6 @@
           }
           this.busyCode = true;
           try {
-            await this.loadConfig();
             if (this.currentStep() === this.lastUsedStep) {
               this.code = '';
               this.scheduleNextCode();

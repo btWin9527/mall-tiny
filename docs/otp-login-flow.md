@@ -2,7 +2,9 @@
 
 > 本文只描述操作流程。接口字段、配置、限制点见 `otp-login-design.md`。
 >
-> 当前已实现方案 A：账号绑定设备后，App 本地按共享密钥生成 6 位码，服务端用同一密钥校验。方案 C 为备选，尚未实现。
+> 定位：`/admin/login/otp` 是第二种登录方式（免密登录），不是 2FA。
+>
+> 当前已实现方案 A：账号绑定设备后，App 本地按共享密钥生成 6 位码，服务端用同一密钥校验。绑定/解绑需校验当前密码。
 
 ## 1. 生命周期总览
 
@@ -22,9 +24,9 @@ flowchart TD
     UnbindFlow --> Bind
 ```
 
-## 2. 方案 A：一次性绑定流程（已实现）
+## 2. 方案 A：绑定流程（密码二次确认 + pending）
 
-> 注意：演示版在 `bind/request` 阶段就把随机密钥写入数据库；`bind/confirm` 校验通过后会消费当前码，用户需等待下一组码才能登录。
+> 申请绑定阶段只把新密钥写入 Redis `otp:pending:<user>`，**不写数据库**；确认通过后才写库覆盖旧密钥。因此"申请了但没确认"不会导致旧设备失效。
 
 ```mermaid
 sequenceDiagram
@@ -39,46 +41,47 @@ sequenceDiagram
     B->>D: 查询用户并校验 BCrypt
     B-->>A: JWT
 
-    A->>B: GET /admin/otp/status 带 JWT
-    B->>D: 查询 otp_secret
-    B-->>A: bound=false
-
-    A->>B: POST /admin/otp/bind/request 带 JWT
-    B->>B: SecureRandom 生成 20 字节密钥
-    B->>D: 写入 otp_secret
-    B->>R: 清理 used 和 fail 标记
-    B-->>A: secret otpauthUri periodSeconds remainSeconds
+    A->>B: POST /admin/otp/bind/request {password} 带 JWT
+    B->>B: 校验当前密码
+    B->>B: SecureRandom 生成 20 字节密钥并 Base32 编码
+    B->>R: 写入 otp:pending:<user>，TTL 10 分钟
+    Note over B,D: 不写数据库，旧密钥继续有效
+    B-->>A: secret / otpauthUri / periodSeconds
 
     A->>A: 安全存储 secret 并本地算出 6 位码
-    A->>B: POST /admin/otp/bind/confirm 带 JWT 和 code
-    B->>D: 读取 otp_secret
+    A->>B: POST /admin/otp/bind/confirm {code} 带 JWT
+    B->>R: 读取 pending 密钥
     B->>B: 校验当前时间窗 6 位码
+    B->>D: 写入 otp_secret（AES-GCM 密文）
+    B->>R: 删除 pending，标记该时间窗码已消费
     B-->>A: 200 成功或 404 失败
     Note over A,B: 成功时当前码已消费，需等待下一组码
 ```
 
-## 3. 方案 A：日常动态码登录流程（已实现）
+## 3. 方案 A：日常动态码登录（含防爆破限流）
 
 ```mermaid
 flowchart TD
-    Start([用户输入用户名]) --> Calc[App 用本地 secret 算出当前 6 位码]
-    Calc --> Req[POST /admin/login/otp]
-    Req --> CheckUser{用户存在且已绑定?}
-    CheckUser -- 否 --> Fail[返回 404 用户名或动态码错误]
-    CheckUser -- 是 --> CheckFail{失败次数超限?}
-    CheckFail -- 是 --> Fail
-    CheckFail -- 否 --> CheckCode{当前时间窗码匹配?}
-    CheckCode -- 否 --> Incr[累加失败计数]
-    Incr --> Fail
+    Start([用户输入用户名和 6 位码]) --> IpLock{IP 失败次数超限?}
+    IpLock -- 是 --> Fail[返回 404 用户名或动态码错误]
+    IpLock -- 否 --> AccLock{账号失败次数超限?}
+    AccLock -- 是 --> Fail
+    AccLock -- 否 --> CheckUser{用户存在且已绑定?}
+    CheckUser -- 否 --> Dummy[做一次等量 HMAC 计算<br/>账号维度按存在与否计数]
+    Dummy --> IncrIp[累加 IP 失败计数]
+    IncrIp --> Fail
+    CheckUser -- 是 --> CheckCode{当前时间窗码匹配?}
+    CheckCode -- 否 --> IncrBoth[累加账号 + IP 失败计数]
+    IncrBoth --> Fail
     CheckCode -- 是 --> CheckUsed{该时间窗已用过?}
     CheckUsed -- 是 --> Fail
-    CheckUsed -- 否 --> Mark[写入防重放标记]
-    Mark --> Clear[清空失败计数]
+    CheckUsed -- 否 --> Mark[SETNX 写入防重放标记]
+    Mark --> Clear[清空账号失败计数]
     Clear --> Token[签发 JWT]
     Token --> Success([返回 Bearer token])
 ```
 
-## 4. 方案 A：绑定状态查询（已实现）
+## 4. 方案 A：绑定状态查询
 
 ```mermaid
 sequenceDiagram
@@ -88,11 +91,12 @@ sequenceDiagram
 
     A->>B: GET /admin/otp/status 带 JWT
     B->>D: 查询 otp_secret 是否为空
-    D-->>B: 密钥或空
+    D-->>B: 密文或空
+    B->>B: 解密后判断是否已绑定
     B-->>A: bound 和 remainSeconds
 ```
 
-## 5. 方案 A：解除绑定流程（已实现）
+## 5. 方案 A：解除绑定（需密码）
 
 ```mermaid
 sequenceDiagram
@@ -102,17 +106,16 @@ sequenceDiagram
     participant D as ums_admin
     participant R as Redis
 
-    U->>A: 点击解除绑定
-    A->>B: POST /admin/otp/unbind 带 JWT
+    U->>A: 输入当前密码并点击解除绑定
+    A->>B: POST /admin/otp/unbind {password} 带 JWT
+    B->>B: 校验当前密码
     B->>D: 清空 otp_secret
-    B->>R: 清理 used 和 fail 标记
+    B->>R: 清理 used / fail / pending
     B-->>A: 200 成功
     A->>A: 清除本地 secret 和绑定串
 ```
 
-> 演示版解绑只校验 JWT。生产应增加密码或旧动态码二次确认，并记录审计日志。
-
-## 6. 方案 A：退出登录流程（已实现）
+## 6. 方案 A：退出登录
 
 ```mermaid
 sequenceDiagram
@@ -126,33 +129,28 @@ sequenceDiagram
     B->>R: 写入 jwt:blacklist:token, TTL=jwt.expiration
     B-->>A: 200 成功
     A->>A: 清理本地 JWT，保留设备绑定密钥
-    Note over A,B: 旧 token 再次访问受保护接口返回 401
+    Note over A,B: 旧 token 再次访问受保护接口返回 401；退出不清除设备绑定
 ```
 
-## 7. 前端 App 风格页面交互流程
+## 7. 前端页面交互流程
 
 ```mermaid
 flowchart TD
-    Start([打开调试页]) --> SyncConfig[GET /admin/otp/config 同步时间步长]
-    SyncConfig --> StepChanged{步长变化?}
-    StepChanged -- 是 --> ResetStep[更新本地周期并重置已用码标记]
-    StepChanged -- 否 --> HasToken{已有 JWT?}
-    ResetStep --> HasToken
+    Start([打开调试页]) --> HasToken{已有 JWT?}
     HasToken -- 否 --> Login[登录页]
     HasToken -- 是 --> Home[安全中心]
     Login --> LoginOk[密码登录]
     LoginOk --> Home
     Home --> Bound{设备已绑定?}
-    Bound -- 否 --> Bind[绑定当前设备]
+    Bound -- 否 --> Bind[输入操作密码后申请绑定]
     Bound -- 是 --> Choose{用户选择}
     Bind --> Confirm[确认绑定]
     Confirm --> Home
     Choose -- 动态码登录 --> Otp[动态码登录页]
-    Choose -- 解除绑定 --> Unbind[解除绑定]
+    Choose -- 解除绑定 --> Unbind[输入操作密码后解绑]
     Unbind --> Home
     Otp --> Fetch[获取动态码]
-    Fetch --> FetchSync[再次同步时间步长]
-    FetchSync --> OtpOk[6 位码登录]
+    Fetch --> OtpOk[6 位码登录]
     OtpOk --> Result[登录结果]
     Result --> Home
     Home --> LogoutBtn[顶部退出按钮]

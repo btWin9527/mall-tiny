@@ -21,6 +21,11 @@ public interface RedisService {
   void set(String key, Object value);
 
   /**
+   * 仅当 key 不存在时写入并设置过期时间（原子 SETNX），返回是否写入成功
+   */
+  Boolean setIfAbsent(String key, Object value, long time);
+
+  /**
    * get value by key
    */
   Object get(String key);

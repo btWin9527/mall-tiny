@@ -47,6 +47,10 @@ spring:
     elasticsearch:
       repositories:
         enabled: true
+    mongodb:
+      host: 127.0.0.1 # MongoDB 连接地址
+      port: 27017 # MongoDB 连接端口
+      database: mall-port # MongoDB 数据库名
   elasticsearch:
     uris: http://localhost:9200
   # 把项目根目录 Html/ 映射为静态资源，调试页可同源访问
